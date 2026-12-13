@@ -154,6 +154,7 @@ export class HandTracker {
     this.result = {
       x: this.fx.filter(idx.x, dt), y: this.fy.filter(idx.y, dt),
       rawX: idx.x, rawY: idx.y, dist, ratio, pinching: this.pinching,
+      landmarks: lm,               // all 21 points (normalised, un-mirrored) for the demo overlay
     };
     return this.result;
   }

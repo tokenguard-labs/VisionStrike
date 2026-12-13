@@ -254,23 +254,34 @@ const sfx = (() => {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
+  let master = null, tap = null;   // master bus -> speakers (+ optional recorder tap)
+  function out() {
+    if (!master) { master = ac.createGain(); master.connect(ac.destination); }
+    return master;
+  }
   function tone(type, f0, f1, dur, vol = .2, delay = 0) {
     if (!ac) return;
     const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t);
     o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+    o.connect(g).connect(out()); o.start(t); o.stop(t + dur);
   }
   function noise(dur, vol = .3, freq = 2000) {
     if (!ac) return;
     const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
     s.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-    s.connect(f).connect(g).connect(ac.destination); s.start(t); s.stop(t + dur);
+    s.connect(f).connect(g).connect(out()); s.start(t); s.stop(t + dur);
   }
   return {
     init,
+    /** Audio stream of all game sounds, for the demo recorder (null before sfx.init()). */
+    stream() {
+      if (!ac) return null;
+      if (!tap) { tap = ac.createMediaStreamDestination(); out().connect(tap); }
+      return tap.stream;
+    },
     shoot() { noise(.18, .35, 3500); tone('square', 520, 60, .15, .15); },
     hit() { tone('sawtooth', 180, 60, .12, .2); },
     kill() { tone('sawtooth', 300, 40, .35, .22); noise(.2, .2, 800); },
@@ -727,6 +738,7 @@ function updateAim(dt, now) {
         if (aim.history[i].r > open) { s = aim.history[i]; break; }
       }
       if (!s) s = aim.history.find(h => now - h.t <= 300) || aim.history[0];
+      demoShot(s.x, s.y, now);
       fire(s.x, s.y);
     }
     aim.pinch = hand.pinching;
@@ -868,6 +880,7 @@ function drawHUD(now) {
     if (state.lock <= 0 && Math.floor(now / 500) % 2 === 0) neonText('PINCH OR CLICK TO RETRY', W / 2, H / 2 + 100, 28, '#ff2bd6', 'center');
   }
 
+  if (demo.on) drawDemo(now);
   drawCrosshair(now);
 }
 
@@ -1004,6 +1017,152 @@ function drawCrosshair(now) {
     ctx.restore();
   }
 }
+
+/* ------------------------- Demo / recording mode ------------------------- */
+// For filming the game (e.g. a LinkedIn demo). Turn on with ?demo in the URL or the V key.
+// Draws the webcam with the tracked hand skeleton inside the game canvas, plus a beam from your
+// index fingertip to the reticle that flashes on every pinch shot. K starts/stops a recording of
+// the canvas + game audio and downloads it as a video file.
+const HAND_BONES = [
+  [0, 1], [1, 2], [2, 3], [3, 4],          // thumb
+  [0, 5], [5, 6], [6, 7], [7, 8],          // index
+  [5, 9], [9, 10], [10, 11], [11, 12],     // middle
+  [9, 13], [13, 14], [14, 15], [15, 16],   // ring
+  [13, 17], [17, 18], [18, 19], [19, 20],  // pinky
+  [0, 17],                                 // palm base
+];
+const PIP = { w: 352, h: 264, x: W - 352 - 20, y: H - 264 - 60 };   // webcam panel (4:3), bottom-right
+const SHOT_FX = 0.4;                                              // seconds a shot beam stays visible
+const demo = { on: new URLSearchParams(location.search).has('demo'), shots: [] };
+const recEl = document.getElementById('rec');
+let recorder = null, recChunks = [], recStart = 0, recTimer = 0;
+
+function setDemo(on) {
+  demo.on = on;
+  document.body.classList.toggle('demo', on);   // hides the small HTML webcam preview
+}
+setDemo(demo.on);
+
+/** Webcam-panel coordinates of a normalised (un-mirrored) landmark. */
+const pipPoint = p => ({ x: PIP.x + (1 - p.x) * PIP.w, y: PIP.y + p.y * PIP.h });
+
+function demoShot(x, y, now) {
+  if (!demo.on || !tracker || !tracker.result) return;
+  const tip = pipPoint(tracker.result.landmarks[8]), thumb = pipPoint(tracker.result.landmarks[4]);
+  demo.shots.push({ t: now, x, y, fx: (tip.x + thumb.x) / 2, fy: (tip.y + thumb.y) / 2 });
+}
+
+function drawDemo(now) {
+  demo.shots = demo.shots.filter(s => now - s.t < SHOT_FX * 1000);
+  if (!tracker || video.readyState < 2) return;
+  const hand = tracker.result;
+  const firing = demo.shots.length > 0;
+
+  ctx.save();
+  // Webcam panel, mirrored like a selfie so it matches the aim direction.
+  ctx.fillStyle = 'rgba(3,4,12,.85)'; ctx.fillRect(PIP.x - 6, PIP.y - 30, PIP.w + 12, PIP.h + 36);
+  ctx.save();
+  ctx.translate(PIP.x + PIP.w, PIP.y); ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0, PIP.w, PIP.h);
+  ctx.restore();
+  ctx.strokeStyle = firing ? '#ff2bd6' : '#00f0ff'; ctx.lineWidth = 2;
+  ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 12;
+  ctx.strokeRect(PIP.x, PIP.y, PIP.w, PIP.h); ctx.shadowBlur = 0;
+  neonText('LIVE HAND TRACKING', PIP.x, PIP.y - 10, 13, '#00f0ff', 'left');
+  neonText(hand ? (aim.pinch ? 'PINCH ▸ FIRE' : 'AIMING') : 'SEARCHING...', PIP.x + PIP.w, PIP.y - 10, 13,
+    hand ? (aim.pinch ? '#ff2bd6' : '#7fff6a') : '#ffd24a', 'right');
+
+  // Active aiming zone: this part of the camera frame maps onto the whole screen.
+  ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,225,74,.6)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(PIP.x + (1 - ZONE.x1) * PIP.w, PIP.y + ZONE.y0 * PIP.h,
+    (ZONE.x1 - ZONE.x0) * PIP.w, (ZONE.y1 - ZONE.y0) * PIP.h);
+  ctx.setLineDash([]);
+
+  if (hand) {
+    const pts = hand.landmarks.map(pipPoint);
+    // Skeleton
+    ctx.strokeStyle = '#00f0ff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.shadowColor = '#00f0ff'; ctx.shadowBlur = 8;
+    ctx.beginPath();
+    for (const [a, b] of HAND_BONES) { ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); }
+    ctx.stroke();
+    ctx.shadowBlur = 0; ctx.fillStyle = '#ffffff';
+    for (const p of pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); }
+
+    // Trigger line: thumb tip <-> index tip, yellow while open, pink when the pinch fires.
+    const tip = pts[8], thumb = pts[4];
+    const c = aim.pinch ? '#ff2bd6' : '#ffe14a';
+    ctx.strokeStyle = c; ctx.lineWidth = aim.pinch ? 5 : 3; ctx.shadowColor = c; ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.moveTo(thumb.x, thumb.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+    ctx.fillStyle = c;
+    for (const p of [tip, thumb]) { ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, 7); ctx.fill(); }
+    ctx.shadowBlur = 0;
+
+    // Aim link: index fingertip -> reticle on the game field.
+    ctx.setLineDash([4, 10]); ctx.lineDashOffset = -now / 25;
+    ctx.strokeStyle = 'rgba(0,240,255,.45)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.lineTo(aim.x, aim.y); ctx.stroke();
+    ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  }
+
+  // Shot beams: bright pink line from the pinch point to where the shot landed, fading out.
+  for (const s of demo.shots) {
+    const k = 1 - (now - s.t) / (SHOT_FX * 1000);
+    ctx.globalAlpha = k;
+    ctx.strokeStyle = '#ff2bd6'; ctx.shadowColor = '#ff2bd6'; ctx.shadowBlur = 24;
+    ctx.lineWidth = 2 + 6 * k;
+    ctx.beginPath(); ctx.moveTo(s.fx, s.fy); ctx.lineTo(s.x, s.y); ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(s.fx, s.fy, 10 + (1 - k) * 30, 0, 7); ctx.stroke();   // pulse at the fingers
+    ctx.beginPath(); ctx.arc(s.x, s.y, 14 + (1 - k) * 50, 0, 7); ctx.stroke();     // pulse at the target
+    if (k > .5) neonText('SHOT!', s.fx, s.fy - 18, 18, '#ff2bd6', 'center');
+  }
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+/* Recorder: captures only the game canvas (not the HTML menus) plus the game's sound effects. */
+function pickMime() {
+  const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+}
+
+function toggleRecording() {
+  if (recorder) { recorder.stop(); return; }
+  if (!window.MediaRecorder) { alert('Recording is not supported in this browser — use a screen recorder instead.'); return; }
+  sfx.init();
+  const stream = canvas.captureStream(60);
+  const audio = sfx.stream();
+  if (audio) audio.getAudioTracks().forEach(t => stream.addTrack(t));
+  const mimeType = pickMime();
+  recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
+  recChunks = [];
+  recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = () => {
+    const type = recorder.mimeType || mimeType || 'video/webm';
+    const blob = new Blob(recChunks, { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `visionstrike-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${type.includes('mp4') ? 'mp4' : 'webm'}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    recorder = null; clearInterval(recTimer); recEl.classList.add('hidden');
+  };
+  recorder.start(1000);
+  recStart = performance.now();
+  recEl.classList.remove('hidden');
+  const tick = () => {
+    const s = Math.floor((performance.now() - recStart) / 1000);
+    recEl.textContent = `● REC ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}  (K to stop)`;
+  };
+  tick(); recTimer = setInterval(tick, 500);
+}
+
+window.addEventListener('keydown', e => {
+  if (e.target === nameInput) return;          // don't trigger while typing a callsign
+  if (e.code === 'KeyV') setDemo(!demo.on);
+  if (e.code === 'KeyK') toggleRecording();
+});
 
 /* ------------------------------ Boot / loop ------------------------------ */
 let last = performance.now();

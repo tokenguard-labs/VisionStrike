@@ -84,3 +84,9 @@ button:disabled { opacity: .5; cursor: wait; }
   transform: scaleX(-1); border: 1px solid var(--cyan); opacity: 0; pointer-events: none;
   box-shadow: 0 0 10px rgba(0,240,255,.5); transition: opacity .3s; }
 #cam.on { opacity: .55; }
+
+/* Demo / recording mode: the webcam + hand skeleton are drawn inside the canvas instead. */
+body.demo #cam { display: none; }
+#rec { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); z-index: 4; padding: .3em .8em;
+  color: #fff; background: rgba(200, 0, 30, .85); font-size: 13px; letter-spacing: .12em; pointer-events: none; }
+#rec.hidden { display: none; }
