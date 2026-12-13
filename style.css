@@ -19,6 +19,8 @@ body { display: flex; align-items: center; justify-content: center; }
 #overlay h1 { font-size: clamp(32px, 7vw, 88px); margin: 0; letter-spacing: .12em; font-weight: 800;
   text-shadow: 0 0 18px var(--cyan); }
 #overlay h1 span { color: var(--pink); text-shadow: 0 0 18px var(--pink); }
+#overlay .subtitle { font-size: clamp(16px, 3vw, 38px); margin: .15em 0 0; letter-spacing: .35em; font-weight: 800;
+  color: var(--red); text-shadow: 0 0 14px var(--red); }
 .tag { color: var(--red); letter-spacing: .3em; font-size: clamp(10px, 1.4vw, 16px); margin: .4em 0 1.2em; }
 #overlay ul { list-style: none; padding: 0; margin: 0 0 1.6em; line-height: 1.9;
   font-size: clamp(11px, 1.5vw, 18px); color: #bfefff; }
