@@ -881,6 +881,7 @@ function drawHUD(now) {
   }
 
   if (demo.on) drawDemo(now);
+  if (recordings.length > 1) drawHandCam(now);   // separate hand-tracking video
   drawCrosshair(now);
 }
 
@@ -1021,8 +1022,8 @@ function drawCrosshair(now) {
 /* ------------------------- Demo / recording mode ------------------------- */
 // For filming the game (e.g. a LinkedIn demo). Turn on with ?demo in the URL or the V key.
 // Draws the webcam with the tracked hand skeleton inside the game canvas, plus a beam from your
-// index fingertip to the reticle that flashes on every pinch shot. K starts/stops a recording of
-// the canvas + game audio and downloads it as a video file.
+// index fingertip to the reticle that flashes on every pinch shot. K starts/stops recording and
+// downloads two videos: the game, and your webcam with the hand-tracking lines drawn on it.
 const HAND_BONES = [
   [0, 1], [1, 2], [2, 3], [3, 4],          // thumb
   [0, 5], [5, 6], [6, 7], [7, 8],          // index
@@ -1035,7 +1036,7 @@ const PIP = { w: 352, h: 264, x: W - 352 - 20, y: H - 264 - 60 };   // webcam pa
 const SHOT_FX = 0.4;                                              // seconds a shot beam stays visible
 const demo = { on: new URLSearchParams(location.search).has('demo'), shots: [] };
 const recEl = document.getElementById('rec');
-let recorder = null, recChunks = [], recStart = 0, recTimer = 0;
+let recStart = 0, recTimer = 0;
 
 function setDemo(on) {
   demo.on = on;
@@ -1047,9 +1048,11 @@ setDemo(demo.on);
 const pipPoint = p => ({ x: PIP.x + (1 - p.x) * PIP.w, y: PIP.y + p.y * PIP.h });
 
 function demoShot(x, y, now) {
-  if (!demo.on || !tracker || !tracker.result) return;
-  const tip = pipPoint(tracker.result.landmarks[8]), thumb = pipPoint(tracker.result.landmarks[4]);
-  demo.shots.push({ t: now, x, y, fx: (tip.x + thumb.x) / 2, fy: (tip.y + thumb.y) / 2 });
+  if (!tracker || !tracker.result) return;
+  const lm = tracker.result.landmarks;
+  // Remember the pinch point in camera coordinates so both the in-game panel and the
+  // separate hand-tracking video can draw the shot flash at the fingers.
+  demo.shots.push({ t: now, x, y, nx: (lm[4].x + lm[8].x) / 2, ny: (lm[4].y + lm[8].y) / 2 });
 }
 
 function drawDemo(now) {
@@ -1080,23 +1083,9 @@ function drawDemo(now) {
 
   if (hand) {
     const pts = hand.landmarks.map(pipPoint);
-    // Skeleton
-    ctx.strokeStyle = '#00f0ff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    ctx.shadowColor = '#00f0ff'; ctx.shadowBlur = 8;
-    ctx.beginPath();
-    for (const [a, b] of HAND_BONES) { ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); }
-    ctx.stroke();
-    ctx.shadowBlur = 0; ctx.fillStyle = '#ffffff';
-    for (const p of pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); }
-
-    // Trigger line: thumb tip <-> index tip, yellow while open, pink when the pinch fires.
+    drawSkeleton(ctx, pts, 3, 3);
     const tip = pts[8], thumb = pts[4];
-    const c = aim.pinch ? '#ff2bd6' : '#ffe14a';
-    ctx.strokeStyle = c; ctx.lineWidth = aim.pinch ? 5 : 3; ctx.shadowColor = c; ctx.shadowBlur = 14;
-    ctx.beginPath(); ctx.moveTo(thumb.x, thumb.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
-    ctx.fillStyle = c;
-    for (const p of [tip, thumb]) { ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, 7); ctx.fill(); }
-    ctx.shadowBlur = 0;
+    drawTrigger(ctx, tip, thumb, 1);
 
     // Aim link: index fingertip -> reticle on the game field.
     ctx.setLineDash([4, 10]); ctx.lineDashOffset = -now / 25;
@@ -1107,53 +1096,167 @@ function drawDemo(now) {
 
   // Shot beams: bright pink line from the pinch point to where the shot landed, fading out.
   for (const s of demo.shots) {
-    const k = 1 - (now - s.t) / (SHOT_FX * 1000);
+    const k = 1 - (now - s.t) / (SHOT_FX * 1000), f = pipPoint({ x: s.nx, y: s.ny });
     ctx.globalAlpha = k;
     ctx.strokeStyle = '#ff2bd6'; ctx.shadowColor = '#ff2bd6'; ctx.shadowBlur = 24;
     ctx.lineWidth = 2 + 6 * k;
-    ctx.beginPath(); ctx.moveTo(s.fx, s.fy); ctx.lineTo(s.x, s.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(s.x, s.y); ctx.stroke();
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(s.fx, s.fy, 10 + (1 - k) * 30, 0, 7); ctx.stroke();   // pulse at the fingers
+    ctx.beginPath(); ctx.arc(f.x, f.y, 10 + (1 - k) * 30, 0, 7); ctx.stroke();     // pulse at the fingers
     ctx.beginPath(); ctx.arc(s.x, s.y, 14 + (1 - k) * 50, 0, 7); ctx.stroke();     // pulse at the target
-    if (k > .5) neonText('SHOT!', s.fx, s.fy - 18, 18, '#ff2bd6', 'center');
+    if (k > .5) neonText('SHOT!', f.x, f.y - 18, 18, '#ff2bd6', 'center');
   }
   ctx.globalAlpha = 1; ctx.shadowBlur = 0;
   ctx.restore();
 }
 
-/* Recorder: captures only the game canvas (not the HTML menus) plus the game's sound effects. */
+/** Hand skeleton: cyan bones + white joint dots. */
+function drawSkeleton(g, pts, bone, dot) {
+  g.save();
+  g.strokeStyle = '#00f0ff'; g.lineWidth = bone; g.lineCap = 'round';
+  g.shadowColor = '#00f0ff'; g.shadowBlur = 8;
+  g.beginPath();
+  for (const [a, b] of HAND_BONES) { g.moveTo(pts[a].x, pts[a].y); g.lineTo(pts[b].x, pts[b].y); }
+  g.stroke();
+  g.shadowBlur = 0; g.fillStyle = '#ffffff';
+  for (const p of pts) { g.beginPath(); g.arc(p.x, p.y, dot, 0, 7); g.fill(); }
+  g.restore();
+}
+
+/** Trigger line thumb tip <-> index tip: yellow while open, pink when the pinch fires. */
+function drawTrigger(g, tip, thumb, scale) {
+  const c = aim.pinch ? '#ff2bd6' : '#ffe14a';
+  g.save();
+  g.strokeStyle = c; g.lineWidth = (aim.pinch ? 5 : 3) * scale; g.shadowColor = c; g.shadowBlur = 14;
+  g.beginPath(); g.moveTo(thumb.x, thumb.y); g.lineTo(tip.x, tip.y); g.stroke();
+  g.fillStyle = c;
+  for (const p of [tip, thumb]) { g.beginPath(); g.arc(p.x, p.y, 6 * scale, 0, 7); g.fill(); }
+  g.restore();
+}
+
+function glowText(g, text, x, y, size, color, align = 'left') {
+  g.font = `800 ${size}px Orbitron, 'Courier New', monospace`;
+  g.textAlign = align; g.shadowColor = color; g.shadowBlur = 10; g.fillStyle = color;
+  g.fillText(text, x, y); g.shadowBlur = 0;
+}
+
+/* ---- Separate hand-tracking video: your webcam with the tracking drawn on top ---- */
+const HW = 960, HH = 720;                         // 4:3 like the camera, same height as the game video
+const handCanvas = document.createElement('canvas');
+handCanvas.width = HW; handCanvas.height = HH;
+const hctx = handCanvas.getContext('2d');
+const camPoint = p => ({ x: (1 - p.x) * HW, y: p.y * HH });
+
+function drawHandCam(now) {
+  const g = hctx;
+  g.fillStyle = '#05060d'; g.fillRect(0, 0, HW, HH);
+  if (video.readyState >= 2) {
+    g.save(); g.translate(HW, 0); g.scale(-1, 1); g.drawImage(video, 0, 0, HW, HH); g.restore();
+  }
+  const hand = tracker && tracker.result;
+  const shots = demo.shots.filter(s => now - s.t < SHOT_FX * 1000);
+
+  // Aim zone: the part of the camera view that maps onto the whole game screen.
+  g.setLineDash([10, 8]); g.strokeStyle = 'rgba(255,225,74,.7)'; g.lineWidth = 2;
+  const zx = (1 - ZONE.x1) * HW, zy = ZONE.y0 * HH, zw = (ZONE.x1 - ZONE.x0) * HW, zh = (ZONE.y1 - ZONE.y0) * HH;
+  g.strokeRect(zx, zy, zw, zh); g.setLineDash([]);
+  glowText(g, 'AIM ZONE', zx + 8, zy + 22, 14, '#ffe14a');
+
+  if (hand) {
+    const pts = hand.landmarks.map(camPoint);
+    drawSkeleton(g, pts, 5, 5);
+    const tip = pts[8], thumb = pts[4];
+    drawTrigger(g, tip, thumb, 1.6);
+
+    // Aim point: the index fingertip drives the reticle.
+    g.save();
+    g.strokeStyle = '#00f0ff'; g.lineWidth = 3; g.shadowColor = '#00f0ff'; g.shadowBlur = 12;
+    g.beginPath(); g.arc(tip.x, tip.y, 22, 0, 7); g.stroke();
+    g.restore();
+    glowText(g, 'AIM', tip.x + 28, tip.y - 14, 16, '#00f0ff');
+
+    // Pinch meter next to the thumb: fills as the fingers close, full = fire.
+    if (tracker) {
+      const f = clamp(1 - (hand.ratio - tracker.pinchOn) / (tracker.pinchOn * 1.4), 0, 1);
+      const mx = (tip.x + thumb.x) / 2, my = (tip.y + thumb.y) / 2;
+      g.save(); g.lineWidth = 5;
+      g.strokeStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.arc(mx, my, 40, 0, 7); g.stroke();
+      g.strokeStyle = aim.pinch ? '#ff2bd6' : '#ffe14a';
+      g.beginPath(); g.arc(mx, my, 40, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
+      g.restore();
+      glowText(g, aim.pinch ? 'PINCH' : 'TRIGGER', mx - 46, my + 4, 14, aim.pinch ? '#ff2bd6' : '#ffe14a', 'right');
+    }
+  }
+
+  // Shot flash: pink pulse at the pinch point + border flash.
+  for (const s of shots) {
+    const k = 1 - (now - s.t) / (SHOT_FX * 1000), f = camPoint({ x: s.nx, y: s.ny });
+    g.save(); g.globalAlpha = k;
+    g.strokeStyle = '#ff2bd6'; g.shadowColor = '#ff2bd6'; g.shadowBlur = 24; g.lineWidth = 4;
+    g.beginPath(); g.arc(f.x, f.y, 20 + (1 - k) * 70, 0, 7); g.stroke();
+    g.lineWidth = 14 * k; g.strokeRect(0, 0, HW, HH);
+    g.restore();
+    if (k > .4) glowText(g, 'SHOT!', f.x, f.y - 60, 34, '#ff2bd6', 'center');
+  }
+
+  // Header + legend so viewers know what they're looking at.
+  g.fillStyle = 'rgba(3,4,12,.7)'; g.fillRect(0, 0, HW, 52); g.fillRect(0, HH - 46, HW, 46);
+  glowText(g, 'LIVE HAND TRACKING', 20, 34, 20, '#00f0ff');
+  glowText(g, hand ? (aim.pinch ? 'PINCH ▸ FIRE' : 'AIMING') : 'SEARCHING...', HW - 20, 34, 20,
+    hand ? (aim.pinch ? '#ff2bd6' : '#7fff6a') : '#ffd24a', 'right');
+  glowText(g, '21 HAND POINTS   ·   INDEX TIP = AIM   ·   THUMB + INDEX PINCH = FIRE', HW / 2, HH - 17, 14, '#bfefff', 'center');
+}
+
+/* Recorder: K records two files at once —
+ *   visionstrike-game-*.mp4  the game canvas + sound effects
+ *   visionstrike-hand-*.mp4  your webcam with the hand-tracking lines (no audio)
+ * Line them up side by side (or stacked) in any video editor for the post. */
 function pickMime() {
   const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
   return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
 }
 
+let recordings = [];
+
+function record(stream, name) {
+  const mimeType = pickMime();
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const type = rec.mimeType || mimeType || 'video/webm';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(chunks, { type }));
+    a.download = `${name}.${type.includes('mp4') ? 'mp4' : 'webm'}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  };
+  rec.start(1000);
+  return rec;
+}
+
 function toggleRecording() {
-  if (recorder) { recorder.stop(); return; }
+  if (recordings.length) {
+    recordings.forEach(r => r.stop());
+    recordings = []; clearInterval(recTimer); recEl.classList.add('hidden');
+    return;
+  }
   if (!window.MediaRecorder) { alert('Recording is not supported in this browser — use a screen recorder instead.'); return; }
   sfx.init();
-  const stream = canvas.captureStream(60);
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const game = canvas.captureStream(60);
   const audio = sfx.stream();
-  if (audio) audio.getAudioTracks().forEach(t => stream.addTrack(t));
-  const mimeType = pickMime();
-  recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
-  recChunks = [];
-  recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
-  recorder.onstop = () => {
-    const type = recorder.mimeType || mimeType || 'video/webm';
-    const blob = new Blob(recChunks, { type });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `visionstrike-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${type.includes('mp4') ? 'mp4' : 'webm'}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-    recorder = null; clearInterval(recTimer); recEl.classList.add('hidden');
-  };
-  recorder.start(1000);
+  if (audio) audio.getAudioTracks().forEach(t => game.addTrack(t));
+  recordings.push(record(game, `visionstrike-game-${stamp}`));
+  if (tracker) {
+    drawHandCam(performance.now());
+    recordings.push(record(handCanvas.captureStream(60), `visionstrike-hand-${stamp}`));
+  }
   recStart = performance.now();
   recEl.classList.remove('hidden');
   const tick = () => {
     const s = Math.floor((performance.now() - recStart) / 1000);
-    recEl.textContent = `● REC ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}  (K to stop)`;
+    recEl.textContent = `● REC ${recordings.length > 1 ? 'GAME + HAND' : 'GAME'} ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}  (K to stop)`;
   };
   tick(); recTimer = setInterval(tick, 500);
 }
