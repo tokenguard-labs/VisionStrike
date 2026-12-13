@@ -1,0 +1,7 @@
+venv
+.venv
+.env*
+node_modules
+__pycache__
+AGENTS.md
+server.js
