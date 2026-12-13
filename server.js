@@ -14,8 +14,10 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml',
 };
-const PUBLIC = new Set(['index.html', 'style.css', 'game.js', 'vision.js', 'favicon.svg', 'og-image.png']);
+const PUBLIC = new Set(['index.html', 'style.css', 'game.js', 'vision.js', 'favicon.svg', 'og-image.png', 'robots.txt', 'sitemap.xml']);
 
 http
   .createServer((req, res) => {
