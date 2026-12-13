@@ -1,5 +1,5 @@
 // Shared leaderboard helpers for the Vercel Blob-backed top 10.
-import { head, put } from '@vercel/blob';
+import { head, put, BlobNotFoundError } from '@vercel/blob';
 
 const FILE = 'leaderboard.json';
 
@@ -23,7 +23,7 @@ export async function readBoard() {
     const data = await res.json();
     return Array.isArray(data) ? data : [];
   } catch (e) {
-    if (e?.toString?.().includes('not found')) return [];    // first run: no blob yet
+    if (e instanceof BlobNotFoundError || e?.name === 'BlobNotFoundError') return [];  // first run: no blob yet
     console.error('blob read failed', e);
     return null;                                             // storage error -> caller decides
   }
