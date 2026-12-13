@@ -4,6 +4,31 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VisionStrike — Zombie Apocalypse</title>
+  <script>
+    // The GitHub Pages copy has no global leaderboard: send visitors to the Vercel site.
+    if (location.hostname.endsWith('github.io')) {
+      location.replace('https://visionstrike-zombie-apocalypse.vercel.app/' + location.search + location.hash);
+    }
+  </script>
+  <meta name="description" content="Hand-tracking zombie shooter that runs in your browser. Aim with your index finger, pinch to fire. No install, no download — your camera never leaves your device.">
+  <link rel="canonical" href="https://visionstrike-zombie-apocalypse.vercel.app/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#05060d">
+
+  <!-- Link previews (LinkedIn, WhatsApp, Slack, Facebook, X) -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="VisionStrike">
+  <meta property="og:title" content="VisionStrike — Zombie Apocalypse">
+  <meta property="og:description" content="Hand-tracking zombie shooter that runs in your browser. Aim with your index finger, pinch to fire. No install, no download — your camera never leaves your device.">
+  <meta property="og:url" content="https://visionstrike-zombie-apocalypse.vercel.app/">
+  <meta property="og:image" content="https://visionstrike-zombie-apocalypse.vercel.app/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="627">
+  <meta property="og:image:alt" content="VisionStrike gameplay: a neon school auditorium with zombies and a hand-tracked aiming reticle">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="VisionStrike — Zombie Apocalypse">
+  <meta name="twitter:description" content="Hand-tracking zombie shooter that runs in your browser. Aim with your index finger, pinch to fire. No install, no download — your camera never leaves your device.">
+  <meta name="twitter:image" content="https://visionstrike-zombie-apocalypse.vercel.app/og-image.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
@@ -31,6 +56,10 @@
         <button id="btn-leaderboard" class="alt">LEADERBOARD</button>
       </div>
       <p id="status"></p>
+      <p class="notes">
+        <span>Your camera never leaves your device &mdash; hand tracking runs entirely in your browser.</span>
+        <span>Best on a laptop or desktop with a webcam.</span>
+      </p>
     </div>
 
     <div id="username" class="panel hidden">

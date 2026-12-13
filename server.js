@@ -15,7 +15,7 @@ const TYPES = {
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
 };
-const PUBLIC = new Set(['index.html', 'style.css', 'game.js', 'vision.js']);
+const PUBLIC = new Set(['index.html', 'style.css', 'game.js', 'vision.js', 'favicon.svg', 'og-image.png']);
 
 http
   .createServer((req, res) => {
