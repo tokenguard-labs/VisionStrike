@@ -361,17 +361,6 @@ try { state.name = localStorage.getItem('visionstrike-name') || ''; } catch (e) 
 const LB_KEY = 'visionstrike-leaderboard';
 const API_LB = '/api/leaderboard';
 const API_SCORE = '/api/score';
-const API_START = '/api/start';
-let sessionToken = null;   // signed game-start token from /api/start; the server needs it to accept a score
-
-/** Ask the server for a game-session token at the start of each real game (ignored offline). */
-function startSession() {
-  sessionToken = null;
-  fetch(API_START, { method: 'POST' })
-    .then(r => (r.ok ? r.json() : null))
-    .then(d => { if (d && d.token) sessionToken = d.token; })
-    .catch(() => { /* offline / GitHub Pages: local scores only */ });
-}
 const escHtml = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function loadBoard() { try { return JSON.parse(localStorage.getItem(LB_KEY)) || []; } catch (e) { return []; } }
 
@@ -387,7 +376,7 @@ async function saveScore() {
     const res = await fetch(API_SCORE, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: state.name || 'PLAYER', score: state.score, wave: state.wave, token: sessionToken }),
+      body: JSON.stringify({ name: state.name || 'PLAYER', score: state.score, wave: state.wave }),
     });
     if (!res.ok) console.warn('global leaderboard save failed', res.status);
   } catch (e) { /* offline: local copy only */ }
@@ -563,7 +552,6 @@ function resetGame() {
   });
   pausePanel.classList.add('hidden');
   btnPause.classList.add('hidden');
-  startSession();
   startWave();
 }
 

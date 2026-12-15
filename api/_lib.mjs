@@ -1,6 +1,5 @@
 // Shared leaderboard helpers for the Vercel Blob-backed top 10.
 import { head, put, BlobNotFoundError } from '@vercel/blob';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const FILE = 'leaderboard.json';
 
@@ -41,39 +40,6 @@ export function maxScore(wave) {
   let s = 0;
   for (let w = 1; w <= wave; w++) s += (5 + 3 * w) * bestKill(w) + (w < wave ? 50 * w : 0);
   return s;
-}
-
-/** Fastest possible time (seconds) to reach `wave`, with a 20% safety margin. */
-export function minSeconds(wave) {
-  let s = 0;
-  for (let w = 1; w < wave; w++) {
-    const spawnGap = Math.max(0.5, 1.9 - w * 0.12) * 0.7;   // shortest random spawn interval
-    s += ((4 + 3 * w) * spawnGap + 3.2) * 0.8;              // spawns + 3.2 s wave-clear pause
-  }
-  return s;
-}
-
-/* -------------------------- Session tokens -------------------------- */
-// /api/start hands out a signed, timestamped token when a game starts; /api/score
-// requires it, so a submitted score must come with a real elapsed play time.
-const MAX_SESSION_MS = 6 * 60 * 60 * 1000;
-const secret = () => process.env.SCORE_SECRET || process.env.BLOB_READ_WRITE_TOKEN || '';
-const sign = data => createHmac('sha256', secret()).update(data).digest('base64url');
-
-export function issueToken() {
-  const data = `${Date.now()}.${randomBytes(9).toString('base64url')}`;
-  return `${data}.${sign(data)}`;
-}
-
-/** Seconds since the token was issued, or null if it is missing, forged or expired. */
-export function tokenAge(token) {
-  const parts = String(token || '').split('.');
-  if (parts.length !== 3) return null;
-  const data = `${parts[0]}.${parts[1]}`;
-  const given = Buffer.from(parts[2]), expected = Buffer.from(sign(data));
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  const age = Date.now() - Number(parts[0]);
-  return age >= 0 && age <= MAX_SESSION_MS ? age / 1000 : null;
 }
 
 /* ----------------------------- Storage ----------------------------- */
