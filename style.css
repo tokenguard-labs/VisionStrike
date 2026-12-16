@@ -64,6 +64,9 @@ button:disabled { opacity: .5; cursor: wait; }
 #name-input:focus { box-shadow: 0 0 14px rgba(0, 240, 255, .5); background: rgba(0, 240, 255, .12); }
 
 /* Leaderboard */
+#lb-tabs { display: flex; gap: .6em; margin-bottom: 1em; }
+#lb-tabs button { font-size: clamp(9px, 1.15vw, 14px); padding: .45em 1em; opacity: .55; }
+#lb-tabs button.active { opacity: 1; background: rgba(0, 240, 255, .18); box-shadow: 0 0 12px rgba(0, 240, 255, .45); }
 #lb-list { list-style: none; padding: 0; margin: 0 0 1.4em; width: min(460px, 86%); }
 #lb-list li { display: grid; grid-template-columns: 2.4em 1fr auto 3.6em; gap: .6em; align-items: baseline;
   padding: .3em .8em; border-bottom: 1px solid rgba(0, 240, 255, .25); color: #bfefff;
