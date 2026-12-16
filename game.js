@@ -25,6 +25,7 @@ const lbPanel = document.getElementById('leaderboard');
 const lbList = document.getElementById('lb-list');
 const btnLb = document.getElementById('btn-leaderboard');
 const btnLbClose = document.getElementById('btn-lb-close');
+const lbTabs = document.querySelectorAll('#lb-tabs button');
 const btnPause = document.getElementById('btn-pause');
 const video = document.getElementById('cam');
 
@@ -363,34 +364,52 @@ const API_LB = '/api/leaderboard';
 const API_SCORE = '/api/score';
 const escHtml = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function loadBoard() { try { return JSON.parse(localStorage.getItem(LB_KEY)) || []; } catch (e) { return []; } }
+const modeOf = e => (e.mode === 'mouse' ? 'mouse' : 'hand');   // older entries were all hand tracking
+const top10Of = (board, mode) => board.filter(e => modeOf(e) === mode).sort((a, b) => b.score - a.score).slice(0, 10);
+
+// Hand-tracking leaderboard only counts games where hand tracking was on and every shot was a pinch.
+const gameMode = () => (tracker && !state.usedMouse ? 'hand' : 'mouse');
+let lbMode = 'hand';   // leaderboard tab being shown
 
 // Always keep the local per-device copy; also push to the global Vercel Blob
 // leaderboard when the API is reachable (falls back silently offline).
 async function saveScore() {
   if (state.score <= 0) return;
-  const board = loadBoard();
-  board.push({ name: state.name || 'PLAYER', score: state.score, wave: state.wave });
-  board.sort((a, b) => b.score - a.score);
-  try { localStorage.setItem(LB_KEY, JSON.stringify(board.slice(0, 10))); } catch (e) { /* ignore */ }
+  const entry = { name: state.name || 'PLAYER', score: state.score, wave: state.wave, mode: gameMode() };
+  lbMode = entry.mode;
+  const board = [...loadBoard(), entry];
+  try { localStorage.setItem(LB_KEY, JSON.stringify([...top10Of(board, 'hand'), ...top10Of(board, 'mouse')])); } catch (e) { /* ignore */ }
   try {
     const res = await fetch(API_SCORE, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: state.name || 'PLAYER', score: state.score, wave: state.wave }),
+      body: JSON.stringify(entry),
     });
     if (!res.ok) console.warn('global leaderboard save failed', res.status);
   } catch (e) { /* offline: local copy only */ }
 }
 
+let lbData = null;   // { hand, mouse, online } from the last fetch
 async function renderLeaderboard() {
-  let board = null, online = false;
+  lbData = null;
+  showBoard();
   try {
     const res = await fetch(API_LB);
-    if (res.ok) { const data = await res.json(); board = data.board; online = !!data.online; }
+    if (res.ok) {
+      const data = await res.json();
+      if (data.online && Array.isArray(data.hand)) lbData = { hand: data.hand, mouse: data.mouse || [], online: true };
+    }
   } catch (e) { /* offline */ }
-  if (!board || (!online && board.length === 0)) board = loadBoard();   // fall back to per-device scores
-  const note = online
-    ? `<li class="empty note">global top 10</li>`
+  if (!lbData) { const local = loadBoard(); lbData = { hand: top10Of(local, 'hand'), mouse: top10Of(local, 'mouse'), online: false }; }
+  showBoard();
+}
+
+function showBoard() {
+  lbTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === lbMode));
+  if (!lbData) { lbList.innerHTML = '<li class="empty note">loading…</li>'; return; }
+  const board = lbData[lbMode];
+  const note = lbData.online
+    ? `<li class="empty note">global top 10 — ${lbMode === 'hand' ? 'hand tracking' : 'mouse'}</li>`
     : `<li class="empty note">offline — showing this device's scores</li>`;
   lbList.innerHTML = (board.length
     ? board.map((e, i) =>
@@ -549,6 +568,7 @@ function resetGame() {
     paused: false,
     wave: 0, score: 0, kills: 0, shots: 0, hits: 0, health: 100, ammo: state.mag, reload: 0,
     zombies: [], particles: [], floaters: [], rings: [], hurtFlash: 0, shake: 0,
+    usedMouse: false,   // set by any click/Space shot; such games go on the mouse leaderboard
   });
   pausePanel.classList.add('hidden');
   btnPause.classList.add('hidden');
@@ -749,10 +769,15 @@ canvas.addEventListener('mousemove', e => {
 canvas.addEventListener('mousedown', e => {
   const p = canvasPoint(e);
   if (!aim.hand) { aim.tx = aim.x = p.x; aim.ty = aim.y = p.y; }
+  if (state.mode === 'playing') state.usedMouse = true;
   fire(p.x, p.y);
 });
 window.addEventListener('keydown', e => {
-  if (e.code === 'Space') { e.preventDefault(); fire(aim.x, aim.y); }
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (state.mode === 'playing') state.usedMouse = true;
+    fire(aim.x, aim.y);
+  }
   if (e.code === 'KeyP') togglePause();
   if (e.code === 'Escape') {
     if (state.paused) togglePause();
@@ -1051,6 +1076,7 @@ btnTutGo.addEventListener('click', () => { tutPrep.classList.add('hidden'); star
 
 btnLb.addEventListener('click', () => { renderLeaderboard(); lbPanel.classList.remove('hidden'); });
 btnLbClose.addEventListener('click', () => lbPanel.classList.add('hidden'));
+lbTabs.forEach(t => t.addEventListener('click', () => { lbMode = t.dataset.mode; showBoard(); }));
 
 btnMouse.addEventListener('click', () => { sfx.init(); showUsername('play'); });
 btnTutorial.addEventListener('click', async () => {

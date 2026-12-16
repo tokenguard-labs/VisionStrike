@@ -26,8 +26,11 @@ export function clean(entry) {
   if (isBlocked(name)) name = 'PLAYER';
   const score = Math.min(1_000_000, Math.max(0, Math.floor(+entry?.score || 0)));
   const wave = Math.min(999, Math.max(0, Math.floor(+entry?.wave || 0)));
-  return { name, score, wave };
+  return { name, score, wave, mode: modeOf(entry) };
 }
+
+/** 'hand' or 'mouse'. Entries saved before the split have no mode and were hand tracking. */
+export const modeOf = e => (e?.mode === 'mouse' ? 'mouse' : 'hand');
 
 /* --------------------- Score plausibility checks --------------------- */
 // Mirrors the game rules in game.js: wave w spawns 5 + 3w zombies; the best kill is worth
@@ -63,19 +66,24 @@ export async function readBoard() {
   }
 }
 
-export function top10(board) {
-  return [...board].sort((a, b) => b.score - a.score).slice(0, 10);
+/** Top 10 of one leaderboard ('hand' or 'mouse'). Both live in the same leaderboard.json. */
+export function top10(board, mode) {
+  return board.filter(e => modeOf(e) === mode).sort((a, b) => b.score - a.score).slice(0, 10);
 }
 
-const makesTop10 = (board, score) => board.length < 10 || score > Math.min(...board.map(e => e.score));
+const makesTop10 = (board, entry) => {
+  const list = top10(board, entry.mode);
+  return list.length < 10 || entry.score > Math.min(...list.map(e => e.score));
+};
 
 /** Add a score. Returns true when saved (or when it doesn't make the top 10), false on a storage error. */
 export async function addScore(entry) {
   const board = await readBoard();
   if (board === null) return false;
-  if (!makesTop10(board, entry.score)) return true;   // no write needed: saves the write quota
+  if (!makesTop10(board, entry)) return true;   // no write needed: saves the write quota
+  const next = [...board, entry];
   try {
-    await put(FILE, JSON.stringify(top10([...board, entry])), {
+    await put(FILE, JSON.stringify([...top10(next, 'hand'), ...top10(next, 'mouse')]), {
       access: 'public',
       addRandomSuffix: false,
       allowOverwrite: true,
