@@ -369,14 +369,13 @@ const top10Of = (board, mode) => board.filter(e => modeOf(e) === mode).sort((a, 
 
 // Hand-tracking leaderboard only counts games where hand tracking was on and every shot was a pinch.
 const gameMode = () => (tracker && !state.usedMouse ? 'hand' : 'mouse');
-let lbMode = 'hand';   // leaderboard tab being shown
+let lbMode = 'hand';   // leaderboard tab being shown; opens on hand tracking
 
 // Always keep the local per-device copy; also push to the global Vercel Blob
 // leaderboard when the API is reachable (falls back silently offline).
 async function saveScore() {
   if (state.score <= 0) return;
   const entry = { name: state.name || 'PLAYER', score: state.score, wave: state.wave, mode: gameMode() };
-  lbMode = entry.mode;
   const board = [...loadBoard(), entry];
   try { localStorage.setItem(LB_KEY, JSON.stringify([...top10Of(board, 'hand'), ...top10Of(board, 'mouse')])); } catch (e) { /* ignore */ }
   try {
@@ -1074,7 +1073,7 @@ nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') confirmName(
 
 btnTutGo.addEventListener('click', () => { tutPrep.classList.add('hidden'); startTutorial(); });
 
-btnLb.addEventListener('click', () => { renderLeaderboard(); lbPanel.classList.remove('hidden'); });
+btnLb.addEventListener('click', () => { lbMode = 'hand'; renderLeaderboard(); lbPanel.classList.remove('hidden'); });
 btnLbClose.addEventListener('click', () => lbPanel.classList.add('hidden'));
 lbTabs.forEach(t => t.addEventListener('click', () => { lbMode = t.dataset.mode; showBoard(); }));
 
